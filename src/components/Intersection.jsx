@@ -26,14 +26,25 @@ const IncidentCard = ({ incident }) => {
 
 const Intersection = ({ intersection, onClose }) => {
   if (!intersection) return null;
-  const { label, incidents } = intersection;
+  const { label, neighborhood, councilDistrict, incidents } = intersection;
+  const areaMeta = [
+    neighborhood,
+    councilDistrict ? `District ${councilDistrict}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section className="panel-card intersection-card" aria-live="polite">
       <div className="panel-card__header">
         <div className="intersection-card__title-wrap">
           <Crosshair size={19} className="panel-card__icon" />
-          <h2 className="intersection-card__title">{label}</h2>
+          <div>
+            <h2 className="intersection-card__title">{label}</h2>
+            {areaMeta && (
+              <div className="intersection-card__subtitle">{areaMeta}</div>
+            )}
+          </div>
         </div>
         <button
           type="button"

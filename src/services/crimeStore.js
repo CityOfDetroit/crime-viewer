@@ -13,6 +13,10 @@ const OUT_FIELDS = [
   "arrest_charge",
   "incident_occurred_at",
   "report_number",
+  "neighborhood",
+  "council_district",
+  "police_precinct",
+  "zip_code",
   "longitude",
   "latitude",
 ].join(",");
@@ -23,7 +27,7 @@ const OBJECTID_CONCURRENCY = 2; // Polite 2-way concurrency for clustered PK POS
 const REQUEST_TIMEOUT_MS = 20_000;
 const DAY_MS = 86_400_000;
 
-const IDB_NAME = "detroit_crime_viewer_v3";
+const IDB_NAME = "detroit_crime_viewer_v4";
 const IDB_VERSION = 1;
 const STORE_CHUNKS = "chunks";
 const STORE_META = "meta";
@@ -38,6 +42,12 @@ function isValidDetroitCoord(lng, lat) {
     lat >= 42.15 &&
     lat <= 42.55
   );
+}
+
+function normalizeDistrict(val) {
+  if (val == null) return "";
+  const trimmed = String(val).trim().replace(/^0+/, "");
+  return /^[1-7]$/.test(trimmed) ? trimmed : trimmed;
 }
 
 export function normalizeRawRow(raw) {
@@ -60,6 +70,15 @@ export function normalizeRawRow(raw) {
   const rawDesc = raw.offense_description != null ? String(raw.offense_description).trim() : "";
   const offense = resolveOffenseInfo(charge, rawCat, rawDesc);
 
+  const neighborhood =
+    raw.neighborhood != null ? String(raw.neighborhood).trim() : "";
+  const councilDistrict = normalizeDistrict(raw.council_district);
+  const precinct =
+    raw.police_precinct != null && String(raw.police_precinct).trim() !== ""
+      ? String(Math.trunc(Number(raw.police_precinct)) || String(raw.police_precinct).trim())
+      : "";
+  const zipCode = raw.zip_code != null ? String(raw.zip_code).trim() : "";
+
   return {
     id: Number(raw.rms_row_id),
     entryId:
@@ -79,13 +98,23 @@ export function normalizeRawRow(raw) {
       raw.report_number != null && String(raw.report_number).trim()
         ? String(raw.report_number).trim()
         : "N/A",
+    neighborhood,
+    councilDistrict,
+    precinct,
+    zipCode,
     lng,
     lat,
     coordKey: `${lng.toFixed(5)},${lat.toFixed(5)}`,
   };
 }
 
-export function aggregateIntersections(records, startMs, endMs, crimeTypes) {
+export function aggregateIntersections(
+  records,
+  startMs,
+  endMs,
+  crimeTypes,
+  areaFilter = {}
+) {
   const selectedKeys = new Set();
   if (crimeTypes) {
     for (const [area, categories] of Object.entries(crimeTypes)) {
@@ -97,18 +126,35 @@ export function aggregateIntersections(records, startMs, endMs, crimeTypes) {
     }
   }
   const hasCategoryFilter = selectedKeys.size > 0;
+  const targetDistrict = areaFilter?.councilDistrict
+    ? String(areaFilter.councilDistrict).trim()
+    : "";
+  const targetNeighborhood = areaFilter?.neighborhood
+    ? String(areaFilter.neighborhood).trim()
+    : "";
 
   const groups = new Map();
-  let totalIncidents = 0;
+  const matchingIncidents = [];
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
 
   for (let i = 0; i < records.length; i++) {
     const rec = records[i];
     if (rec.occurredAt < startMs || rec.occurredAt > endMs) continue;
+    if (targetDistrict && rec.councilDistrict !== targetDistrict) continue;
+    if (targetNeighborhood && rec.neighborhood !== targetNeighborhood) continue;
     if (hasCategoryFilter && !selectedKeys.has(`${rec.area}:${rec.category}`)) {
       continue;
     }
 
-    totalIncidents++;
+    matchingIncidents.push(rec);
+    if (rec.lng < minLng) minLng = rec.lng;
+    if (rec.lat < minLat) minLat = rec.lat;
+    if (rec.lng > maxLng) maxLng = rec.lng;
+    if (rec.lat > maxLat) maxLat = rec.lat;
+
     let group = groups.get(rec.coordKey);
     if (!group) {
       group = {
@@ -116,11 +162,19 @@ export function aggregateIntersections(records, startMs, endMs, crimeTypes) {
         lng: rec.lng,
         lat: rec.lat,
         label: rec.intersection,
+        neighborhood: rec.neighborhood || "",
+        councilDistrict: rec.councilDistrict || "",
         incidents: [rec],
       };
       groups.set(rec.coordKey, group);
     } else {
       group.incidents.push(rec);
+      if (!group.neighborhood && rec.neighborhood) {
+        group.neighborhood = rec.neighborhood;
+      }
+      if (!group.councilDistrict && rec.councilDistrict) {
+        group.councilDistrict = rec.councilDistrict;
+      }
     }
   }
 
@@ -145,6 +199,8 @@ export function aggregateIntersections(records, startMs, endMs, crimeTypes) {
       lng: group.lng,
       lat: group.lat,
       label: group.label,
+      neighborhood: group.neighborhood,
+      councilDistrict: group.councilDistrict,
       count,
       incidents: group.incidents,
     };
@@ -164,13 +220,23 @@ export function aggregateIntersections(records, startMs, endMs, crimeTypes) {
     });
   }
 
+  const bounds =
+    matchingIncidents.length > 0
+      ? [
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ]
+      : null;
+
   return {
     geojson: {
       type: "FeatureCollection",
       features,
     },
     byId,
-    totalIncidents,
+    matchingIncidents,
+    bounds,
+    totalIncidents: matchingIncidents.length,
     totalIntersections: features.length,
   };
 }
@@ -265,10 +331,6 @@ function createTimedSignal(parentSignal, timeoutMs = REQUEST_TIMEOUT_MS) {
   return parentSignal;
 }
 
-/**
- * Track 1: Fast CDN-cached initial burst (`incident_year IN (prev, curr)` + `rms_row_id DESC`).
- * Walks the reverse PK index for the newest 6,000 rows in ~650ms.
- */
 async function fetchRecentBurstPage({ yearsClause, resultOffset, signal }) {
   const baseParams = {
     where: yearsClause,
@@ -280,7 +342,6 @@ async function fetchRecentBurstPage({ yearsClause, resultOffset, signal }) {
     cacheHint: "true",
   };
 
-  // 1. Fast GET PBF (leverages browser cache + ArcGIS Online CDN cache)
   for (const cacheMode of ["default", "reload"]) {
     try {
       const pbfParams = new URLSearchParams({ ...baseParams, f: "pbf" });
@@ -308,7 +369,6 @@ async function fetchRecentBurstPage({ yearsClause, resultOffset, signal }) {
     }
   }
 
-  // 2. Self-healing POST PBF fallback (bypasses any stale/poisoned GET HTTP cache)
   try {
     const pbfBody = new URLSearchParams({ ...baseParams, f: "pbf" });
     const res = await fetch(RMS_QUERY_URL, {
@@ -336,7 +396,6 @@ async function fetchRecentBurstPage({ yearsClause, resultOffset, signal }) {
     if (signal?.aborted) throw err;
   }
 
-  // 3. Final JSON POST fallback
   const jsonBody = new URLSearchParams({ ...baseParams, f: "json" });
   const res = await fetch(RMS_QUERY_URL, {
     method: "POST",
@@ -353,9 +412,6 @@ async function fetchRecentBurstPage({ yearsClause, resultOffset, signal }) {
   };
 }
 
-/**
- * Track 2a: Index-only scan (`returnIdsOnly=true`) returning all ObjectIds for a calendar year in ~650ms.
- */
 async function fetchYearObjectIds(year, signal) {
   const params = new URLSearchParams({
     where: `incident_year = ${year}`,
@@ -372,10 +428,6 @@ async function fetchYearObjectIds(year, signal) {
   return (data.objectIds || []).sort((a, b) => a - b);
 }
 
-/**
- * Track 2b: Clustered primary-key seek (`POST objectIds`) in binary PBF format (~2.5s per 2,000 rows,
- * zero SQL `OFFSET` degradation even at row 80,000).
- */
 async function fetchByObjectIds(idChunk, signal) {
   const baseFields = {
     objectIds: idChunk.join(","),
@@ -424,9 +476,11 @@ export class CrimeDataController {
   constructor() {
     this.byRowId = new Map();
     this.records = [];
+    this.neighborhoodSet = new Set();
+    this.neighborhoodDistricts = new Map(); // neighborhood -> Set<district>
     this.version = 0;
     this.maxRowId = -Infinity;
-    this.completedChunks = new Set(); // e.g. "2026_0", "2026_1", ...
+    this.completedChunks = new Set();
     this.syncedYears = new Set();
     this.syncingYears = new Set();
     this.initialLoading = true;
@@ -446,6 +500,8 @@ export class CrimeDataController {
   getSnapshot() {
     return {
       records: this.records,
+      neighborhoods: Array.from(this.neighborhoodSet),
+      neighborhoodDistricts: this.neighborhoodDistricts,
       version: this.version,
       initialLoading: this.initialLoading,
       syncingHistory: this.syncingHistory,
@@ -474,6 +530,17 @@ export class CrimeDataController {
       if (!this.byRowId.has(rec.id)) {
         this.byRowId.set(rec.id, rec);
         this.records.push(rec);
+        if (rec.neighborhood) {
+          this.neighborhoodSet.add(rec.neighborhood);
+          if (rec.councilDistrict) {
+            let set = this.neighborhoodDistricts.get(rec.neighborhood);
+            if (!set) {
+              set = new Set();
+              this.neighborhoodDistricts.set(rec.neighborhood, set);
+            }
+            set.add(rec.councilDistrict);
+          }
+        }
         added++;
       }
     }
@@ -557,7 +624,6 @@ export class CrimeDataController {
     const db = await this.dbPromise;
 
     try {
-      // 1. Hydrate from IndexedDB if fresh
       const cached = await readCachedState(db);
       if (
         cached?.meta &&
@@ -580,7 +646,6 @@ export class CrimeDataController {
           this.initialLoading = false;
           this.emit();
 
-          // Quick 1-page CDN delta check for any brand-new DPD reports today
           const prevMax = this.maxRowId;
           const topPage = await fetchRecentBurstPage({
             yearsClause,
@@ -597,7 +662,6 @@ export class CrimeDataController {
             );
             this.emit();
           }
-          // If more than 1 page of new rows arrived since last visit, grab page 1 too
           if (
             Number.isFinite(prevMax) &&
             delta.batchMinRowId > prevMax &&
@@ -624,7 +688,6 @@ export class CrimeDataController {
         await clearCacheDb(db);
       }
 
-      // 2. Ensure newest 6,000-row burst is present for instant default 14-day view
       if (this.records.length === 0 || !this.completedChunks.has("burst_ok")) {
         if (this.records.length === 0) {
           this.initialLoading = true;
@@ -662,12 +725,10 @@ export class CrimeDataController {
         this.emit();
       }
 
-      // 3. Full current-year background sync via returnIdsOnly + clustered PK POST chunks
       if (!this.syncedYears.has(currYear) && !signal.aborted) {
         await this.syncCalendarYear(currYear, db, signal);
       }
 
-      // In Jan-Mar, proactively sync previous calendar year too so 30-90d queries are warm
       if (
         now.getMonth() <= 2 &&
         !this.syncedYears.has(prevYear) &&
@@ -708,10 +769,13 @@ export class CrimeDataController {
         }
       }
 
-      // Process chunks from highest ObjectIds downward in polite 2-way batches
       pendingChunks.reverse();
 
-      for (let i = 0; i < pendingChunks.length && !signal.aborted; i += OBJECTID_CONCURRENCY) {
+      for (
+        let i = 0;
+        i < pendingChunks.length && !signal.aborted;
+        i += OBJECTID_CONCURRENCY
+      ) {
         const slice = pendingChunks.slice(i, i + OBJECTID_CONCURRENCY);
         const rawResults = await Promise.all(
           slice.map((item) => fetchByObjectIds(item.ids, signal))

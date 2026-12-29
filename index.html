@@ -1,16 +1,68 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <link rel="icon" href="favicon.ico" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#004445" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Crime Viewer | City of Detroit</title>
     <meta
       name="description"
-      content="Explore reported crime incidents across the City of Detroit by date range and offense category."
+      content="Explore reported crime incidents across the City of Detroit by date range, offense category, council district, and neighborhood."
     />
-    <link rel="apple-touch-icon" href="logo192.png" />
+
+    <!-- Favicon & Home Screen Icons -->
+    <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+
+    <!-- Canonical URL -->
+    <link rel="canonical" href="https://cityofdetroit.github.io/crime-viewer/" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://cityofdetroit.github.io/crime-viewer/" />
+    <meta property="og:title" content="Crime Viewer | City of Detroit" />
+    <meta
+      property="og:description"
+      content="Explore reported crime incidents across the City of Detroit by date range, offense category, council district, and neighborhood."
+    />
+    <meta
+      property="og:image"
+      content="https://cityofdetroit.github.io/crime-viewer/logo192.png"
+    />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://cityofdetroit.github.io/crime-viewer/" />
+    <meta name="twitter:title" content="Crime Viewer | City of Detroit" />
+    <meta
+      name="twitter:description"
+      content="Explore reported crime incidents across the City of Detroit by date range, offense category, council district, and neighborhood."
+    />
+    <meta
+      name="twitter:image"
+      content="https://cityofdetroit.github.io/crime-viewer/logo192.png"
+    />
+
+    <!-- Theme color & Standalone PWA metadata -->
+    <meta
+      name="theme-color"
+      content="#f3f6f6"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0f172a"
+      media="(prefers-color-scheme: dark)"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Crime Viewer" />
+
+    <!-- Web app manifest -->
     <link rel="manifest" href="manifest.json" />
+
+    <!-- Fonts & GIS preconnects -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -19,7 +71,6 @@
     />
     <link rel="preconnect" href="https://services2.arcgis.com" crossorigin />
     <link rel="preconnect" href="https://tiles.arcgis.com" crossorigin />
-    <title>City of Detroit | Crime Viewer</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>

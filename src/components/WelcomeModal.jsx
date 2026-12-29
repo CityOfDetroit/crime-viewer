@@ -60,9 +60,12 @@ const WelcomeModal = ({ open, onClose }) => {
             <li>
               <Filter size={17} className="guide-list__icon" />
               <span>
-                Adjust the <strong>date range</strong> or the list of{" "}
+                Adjust the <strong>date range</strong>, narrow by{" "}
+                <strong>council district</strong> or{" "}
+                <strong>neighborhood</strong>, or filter{" "}
                 <strong>crime types</strong> to change which incidents appear on
-                the map.
+                the map — and click <strong>Download CSV</strong> to export the
+                matching dataset.
               </span>
             </li>
             <li>

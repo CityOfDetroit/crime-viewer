@@ -284,6 +284,90 @@ a:hover {
   box-shadow: 0 0 0 3px rgba(0, 68, 69, 0.14);
 }
 
+/* --- Location (Council District / Neighborhood Mode + Typeahead) --- */
+.location-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-page);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.location-mode-tab {
+  height: 30px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.location-mode-tab:hover {
+  color: var(--text-primary);
+}
+
+.location-mode-tab.is-active {
+  background: #ffffff;
+  color: var(--detroit-teal);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.location-typeahead {
+  height: 36px;
+  min-height: 36px;
+  gap: 6px;
+}
+
+.location-typeahead__icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.area-nhood-selected {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--detroit-teal);
+  padding: 0 2px;
+}
+
+.area-nhood-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.area-nhood-option-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.district-pill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-page);
+  color: var(--text-muted);
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.multiselect__option.is-highlighted:not(.is-selected) {
+  background: var(--bg-page);
+}
+
 /* --- Crime Type MultiSelect --- */
 .crime-type-rows {
   display: flex;
@@ -491,8 +575,43 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+.status-bar__counts {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.download-csv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--detroit-teal);
+  background: var(--detroit-teal);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, opacity 140ms ease;
+}
+
+.download-csv-btn:hover:not(:disabled) {
+  background: var(--detroit-teal-mid);
+  border-color: var(--detroit-teal-mid);
+}
+
+.download-csv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .status-bar__error {
@@ -549,7 +668,15 @@ a:hover {
   color: var(--text-primary);
   border-bottom: 3px solid var(--detroit-gold);
   padding-bottom: 2px;
+  display: inline-block;
   word-break: break-word;
+}
+
+.intersection-card__subtitle {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .intersection-card__list {

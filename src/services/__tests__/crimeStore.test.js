@@ -11,6 +11,15 @@ import {
   parseStartOfDayMs,
   toDateInputString,
 } from "../../utils/dates";
+import {
+  buildCsvFilename,
+  buildIncidentsCsv,
+  escapeCsvCell,
+} from "../../utils/exportCsv";
+import {
+  buildBoundaryWhereClause,
+  computeGeometryBounds,
+} from "../boundaries";
 
 describe("decodeEsriPbf", () => {
   it("decodes an Esri FeatureCollectionPBuffer payload with string, double, and int64 fields", () => {
@@ -111,6 +120,10 @@ describe("normalizeRawRow & aggregateIntersections", () => {
       arrest_charge: "13001",
       incident_occurred_at: parseStartOfDayMs("2026-12-20") + 3600_000,
       report_number: "2612200001",
+      neighborhood: "Downtown",
+      council_district: "5",
+      police_precinct: 3,
+      zip_code: "48226",
       longitude: -83.045751,
       latitude: 42.329512,
     },
@@ -123,8 +136,28 @@ describe("normalizeRawRow & aggregateIntersections", () => {
       arrest_charge: "23005",
       incident_occurred_at: parseStartOfDayMs("2026-12-29") + 18 * 3600_000, // 6 PM on end day
       report_number: "2612290042",
+      neighborhood: "Downtown",
+      council_district: "5",
+      police_precinct: 3,
+      zip_code: "48226",
       longitude: -83.045754, // rounds to same 5-decimal intersection key
       latitude: 42.329511,
+    },
+    {
+      rms_row_id: 104,
+      incident_entry_id: "E-104",
+      nearest_intersection: "Burt Rd & Fenkell St",
+      offense_category: "ROBBERY",
+      offense_description: "ROBBERY - ARMED",
+      arrest_charge: "12001",
+      incident_occurred_at: parseStartOfDayMs("2026-12-22") + 12 * 3600_000,
+      report_number: "2612220019",
+      neighborhood: "Brightmoor",
+      council_district: "1",
+      police_precinct: 8,
+      zip_code: "48223",
+      longitude: -83.2471,
+      latitude: 42.4012,
     },
     {
       rms_row_id: 103,
@@ -142,7 +175,7 @@ describe("normalizeRawRow & aggregateIntersections", () => {
 
   it("filters out invalid coordinates and aggregates matching intersections sorted newest-first", () => {
     const records = sampleRows.map(normalizeRawRow).filter(Boolean);
-    expect(records).toHaveLength(2);
+    expect(records).toHaveLength(3);
 
     const startMs = parseStartOfDayMs("2026-12-15");
     const endMs = parseEndOfDayMs("2026-12-29");
@@ -152,13 +185,16 @@ describe("normalizeRawRow & aggregateIntersections", () => {
       Property: [],
       Other: [],
     });
-    expect(allResult.totalIncidents).toBe(2);
-    expect(allResult.totalIntersections).toBe(1);
+    expect(allResult.totalIncidents).toBe(3);
+    expect(allResult.totalIntersections).toBe(2);
 
-    const group = Array.from(allResult.byId.values())[0];
-    expect(group.label).toBe("Woodward Ave & Jefferson Ave");
+    const downtownGroup = Array.from(allResult.byId.values()).find(
+      (g) => g.neighborhood === "Downtown"
+    );
+    expect(downtownGroup.label).toBe("Woodward Ave & Jefferson Ave");
+    expect(downtownGroup.councilDistrict).toBe("5");
     // Newest incident (102) comes before older incident (101)
-    expect(group.incidents.map((i) => i.id)).toEqual([102, 101]);
+    expect(downtownGroup.incidents.map((i) => i.id)).toEqual([102, 101]);
 
     // Filter to Violent -> ASSAULT only
     const violentOnly = aggregateIntersections(records, startMs, endMs, {
@@ -170,6 +206,30 @@ describe("normalizeRawRow & aggregateIntersections", () => {
     expect(
       Array.from(violentOnly.byId.values())[0].incidents[0].id
     ).toBe(101);
+
+    // Filter by Council District 1 and Neighborhood Brightmoor
+    const district1 = aggregateIntersections(
+      records,
+      startMs,
+      endMs,
+      { Violent: [], Property: [], Other: [] },
+      { councilDistrict: "1", neighborhood: "" }
+    );
+    expect(district1.totalIncidents).toBe(1);
+    expect(district1.matchingIncidents[0].neighborhood).toBe("Brightmoor");
+    expect(district1.bounds).toEqual([
+      [-83.2471, 42.4012],
+      [-83.2471, 42.4012],
+    ]);
+
+    const downtownOnly = aggregateIntersections(
+      records,
+      startMs,
+      endMs,
+      { Violent: [], Property: [], Other: [] },
+      { councilDistrict: "5", neighborhood: "Downtown" }
+    );
+    expect(downtownOnly.totalIncidents).toBe(2);
   });
 
   it("increments snapshot version whenever new records are ingested", () => {
@@ -187,8 +247,89 @@ describe("normalizeRawRow & aggregateIntersections", () => {
     expect(ctrl.getSnapshot().version).toBe(1);
 
     // New row id bumps version so React useMemo invalidates
-    ctrl.ingestRawRows([sampleRows[1]], 0);
+    ctrl.ingestRawRows([sampleRows[2]], 0);
     expect(ctrl.getSnapshot().version).toBe(2);
     expect(ctrl.getSnapshot().records).toHaveLength(2);
+    expect(ctrl.getSnapshot().neighborhoods.sort()).toEqual([
+      "Brightmoor",
+      "Downtown",
+    ]);
+    expect(
+      Array.from(ctrl.getSnapshot().neighborhoodDistricts.get("Downtown"))
+    ).toEqual(["5"]);
+  });
+});
+
+describe("CSV export utilities", () => {
+  it("escapes special CSV characters and builds chronologically sorted CSV output and filenames", () => {
+    expect(escapeCsvCell('Woodward, "Main"')).toBe('"Woodward, ""Main"""');
+
+    const filename = buildCsvFilename({
+      dateRange: ["2026-12-15", "2026-12-29"],
+      councilDistrict: "5",
+      neighborhood: "Grand River-I96",
+    });
+    expect(filename).toBe(
+      "detroit-crime-incidents_district-5_grand-river-i96_2026-12-15_to_2026-12-29.csv"
+    );
+
+    const records = [
+      normalizeRawRow({
+        rms_row_id: 201,
+        incident_entry_id: "E-201",
+        nearest_intersection: "Cass Ave & Peterboro St",
+        offense_category: "ASSAULT",
+        offense_description: "ASSAULT, SIMPLE",
+        arrest_charge: "13001",
+        incident_occurred_at: parseStartOfDayMs("2026-12-21") + 3600_000,
+        report_number: "2612210001",
+        neighborhood: "Midtown",
+        council_district: "5",
+        police_precinct: 3,
+        zip_code: "48201",
+        longitude: -83.0601,
+        latitude: 42.3456,
+      }),
+    ];
+    const csv = buildIncidentsCsv(records);
+    const lines = csv.split("\r\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("neighborhood,council_district,police_precinct");
+    expect(lines[1]).toContain("Midtown,5,3,48201,42.3456,-83.0601");
+  });
+});
+
+describe("boundary resolution utilities", () => {
+  it("computes polygon bounds and builds safe ArcGIS FeatureServer where clauses", () => {
+    const poly = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-83.08, 42.32],
+          [-83.06, 42.32],
+          [-83.06, 42.34],
+          [-83.08, 42.34],
+          [-83.08, 42.32],
+        ],
+      ],
+    };
+    expect(computeGeometryBounds(poly)).toEqual([
+      [-83.08, 42.32],
+      [-83.06, 42.34],
+    ]);
+
+    const nhoodSpec = buildBoundaryWhereClause({
+      councilDistrict: "",
+      neighborhood: "O'Hair Park",
+    });
+    expect(nhoodSpec.where).toBe("nhood_name = 'O''Hair Park'");
+    expect(nhoodSpec.url).toContain("Current_City_of_Detroit_Neighborhoods");
+
+    const districtSpec = buildBoundaryWhereClause({
+      councilDistrict: "5",
+      neighborhood: "",
+    });
+    expect(districtSpec.where).toBe("district_number = 5");
+    expect(districtSpec.url).toContain("city_council_districts_2026");
   });
 });

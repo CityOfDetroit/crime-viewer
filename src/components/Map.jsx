@@ -28,11 +28,16 @@ const MapView = ({
   intersectionsById,
   selectedId,
   onSelectIntersection,
+  boundaryGeojson,
+  areaFocusKey,
+  areaBounds,
 }) => {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
+  const fittedFocusKeyRef = useRef("::");
   const latestGeojsonRef = useRef(geojson || EMPTY_COLLECTION);
+  const latestBoundaryRef = useRef(boundaryGeojson || EMPTY_COLLECTION);
   const latestSelectedIdRef = useRef(selectedId);
   const intersectionsByIdRef = useRef(intersectionsById);
   const onSelectRef = useRef(onSelectIntersection);
@@ -40,6 +45,7 @@ const MapView = ({
   const [mapReady, setMapReady] = useState(false);
 
   latestGeojsonRef.current = geojson || EMPTY_COLLECTION;
+  latestBoundaryRef.current = boundaryGeojson || EMPTY_COLLECTION;
   latestSelectedIdRef.current = selectedId;
   intersectionsByIdRef.current = intersectionsById;
   onSelectRef.current = onSelectIntersection;
@@ -83,6 +89,66 @@ const MapView = ({
     });
 
     map.on("load", () => {
+      const beforeLabelsLayer = map.getLayer("Roads/label/Local")
+        ? "Roads/label/Local"
+        : undefined;
+
+      map.addSource("selected-boundary", {
+        type: "geojson",
+        data: latestBoundaryRef.current,
+      });
+
+      map.addLayer(
+        {
+          id: "selected-boundary-fill",
+          source: "selected-boundary",
+          type: "fill",
+          paint: {
+            "fill-color": "#004445",
+            "fill-opacity": 0.055,
+          },
+        },
+        beforeLabelsLayer
+      );
+
+      map.addLayer(
+        {
+          id: "selected-boundary-glow",
+          source: "selected-boundary",
+          type: "line",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "#004445",
+            "line-width": 5,
+            "line-opacity": 0.12,
+            "line-blur": 2,
+          },
+        },
+        beforeLabelsLayer
+      );
+
+      map.addLayer(
+        {
+          id: "selected-boundary-line",
+          source: "selected-boundary",
+          type: "line",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "#004445",
+            "line-width": 1.8,
+            "line-opacity": 0.52,
+            "line-dasharray": [3, 2],
+          },
+        },
+        beforeLabelsLayer
+      );
+
       map.addSource("intersections", {
         type: "geojson",
         data: latestGeojsonRef.current,
@@ -221,6 +287,15 @@ const MapView = ({
     }
   }, [geojson, mapReady]);
 
+  // Sync selected Council District / Neighborhood subtle boundary polygon
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    const boundarySrc = mapRef.current.getSource("selected-boundary");
+    if (boundarySrc) {
+      boundarySrc.setData(boundaryGeojson || EMPTY_COLLECTION);
+    }
+  }, [boundaryGeojson, mapReady]);
+
   // Sync highlighted intersection filter
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
@@ -232,6 +307,38 @@ const MapView = ({
       ]);
     }
   }, [selectedId, mapReady]);
+
+  // Smoothly frame viewport when user selects a Council District or Neighborhood
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    if (!areaFocusKey || areaFocusKey === "::") {
+      fittedFocusKeyRef.current = "::";
+      return;
+    }
+    if (fittedFocusKeyRef.current === areaFocusKey) return;
+    if (!areaBounds) return;
+
+    fittedFocusKeyRef.current = areaFocusKey;
+    const [[minLng, minLat], [maxLng, maxLat]] = areaBounds;
+    const map = mapRef.current;
+
+    if (
+      Math.abs(maxLng - minLng) < 0.0002 &&
+      Math.abs(maxLat - minLat) < 0.0002
+    ) {
+      map.flyTo({
+        center: [minLng, minLat],
+        zoom: 15,
+        duration: 650,
+      });
+    } else {
+      map.fitBounds(areaBounds, {
+        padding: 64,
+        maxZoom: 15.2,
+        duration: 650,
+      });
+    }
+  }, [areaFocusKey, areaBounds, mapReady]);
 
   const handleSelectAddress = (loc) => {
     const map = mapRef.current;
